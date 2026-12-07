@@ -40,6 +40,12 @@ Open **Git Bash** from [Git for Windows](https://gitforwindows.org/), which prov
 
 Use the [routine enrollment command](#add-a-node) in Git Bash. No separate installs of the enrollment tools are required.
 
+**New PC without an operator age identity?** [Restore it from secure backup if you have it](#github-sign-in-and-age-identity). If you don't have a backup, run this in Git Bash to create a local identity and get a link to propose its public recipient in a PR:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --setup-identity
+```
+
 If you prefer persistent tools, put `--winget` first after `bash -s --`. The launcher uses Microsoft App Installer (WinGet) to install or upgrade only the tools missing or unsupported in your shell, and refreshes `PATH` for the run. Follow any WinGet prompts. If prompts do not work in MinTTY, open Git Bash in Windows Terminal. If WinGet is unavailable or your `PATH` still picks up an older copy of a tool, omit `--winget` to use the default temporary tools.
 
 To run the workstation check with optional WinGet setup:
