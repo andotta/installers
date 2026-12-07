@@ -1,13 +1,19 @@
+[CmdletBinding()]
 param(
-    [ValidateSet('elements', 'alloys', 'orbits')][string]$Fleet = 'elements',
-    [ValidatePattern('^[a-z][a-z0-9-]{0,62}$')][string]$Node = 'hydrogen',
-    [ValidateSet('iso', 'script')][string]$Mode = 'iso'
+    [ValidateSet('elements', 'alloys', 'orbits')][string]$Fleet,
+    [ValidatePattern('^[a-z][a-z0-9-]{0,62}$')][string]$Node,
+    [ValidateSet('script', 'generic', 'iso')][string]$Mode = 'script',
+    [switch]$Check,
+    [switch]$InstallDependencies
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 if ($env:OS -ne 'Windows_NT') { throw 'Run this launcher in Windows PowerShell.' }
-if ($Node -like 'fixture-*' -or ($Node -eq 'orion' -and $Mode -eq 'iso')) {
+if (-not $Check -and (-not $Fleet -or -not $Node)) {
+    throw 'Specify -Fleet and -Node explicitly, or use -Check to test your workstation.'
+}
+if ($Node -like 'fixture-*' -or ($Node -eq 'orion' -and $Mode -ne 'script')) {
     throw 'This node is not eligible for this installation mode.'
 }
 $repo = 'andotta/infra'
@@ -20,38 +26,50 @@ function Refresh-Path {
 }
 
 function Install-Package([string]$Id, [switch]$Upgrade) {
+    $action = if ($Upgrade) { 'upgrade' } else { 'install' }
+    if (-not $InstallDependencies) {
+        throw "Run 'winget $action --id $Id --exact --source winget' or rerun with -InstallDependencies."
+    }
     $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue
     if (-not $winget) { throw 'Install or update Microsoft App Installer (WinGet), then run this launcher again.' }
-    $action = if ($Upgrade) { 'upgrade' } else { 'install' }
     Write-Host "$action $Id with WinGet"
-    & $winget.Source $action --id $Id --exact --source winget --accept-package-agreements --accept-source-agreements
+    & $winget.Source $action --id $Id --exact --source winget
     if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 0x8A150061 -and $LASTEXITCODE -ne 0x8A15002B) {
         throw "WinGet could not set up $Id (exit $LASTEXITCODE)."
     }
     Refresh-Path
 }
 
+function Test-ToolVersion([string]$Command, [version]$Minimum) {
+    $output = @(& $Command --version)
+    return ($LASTEXITCODE -eq 0 -and $output[0] -match '^(?:gh version )?v?(\d+\.\d+\.\d+)(?:\s|$)' `
+        -and [version]$Matches[1] -ge $Minimum)
+}
+
 Refresh-Path
 foreach ($package in @(
-    @{ Command = 'git.exe'; Id = 'Git.Git' },
-    @{ Command = 'gh.exe'; Id = 'GitHub.cli' },
-    @{ Command = 'age-keygen.exe'; Id = 'FiloSottile.age' },
-    @{ Command = 'jq.exe'; Id = 'jqlang.jq' }
+    @{ Commands = @('git.exe'); Id = 'Git.Git' },
+    @{ Commands = @('gh.exe'); Id = 'GitHub.cli'; Minimum = '2.87.0' },
+    @{ Commands = @('age.exe', 'age-keygen.exe'); Id = 'FiloSottile.age'; Minimum = '1.4.0' },
+    @{ Commands = @('jq.exe'); Id = 'jqlang.jq' }
 )) {
-    if (-not (Get-Command $package.Command -CommandType Application -ErrorAction SilentlyContinue)) {
+    if (@($package.Commands | Where-Object { -not (Get-Command $_ -CommandType Application -ErrorAction SilentlyContinue) }).Count) {
         Install-Package $package.Id
     }
-    if (-not (Get-Command $package.Command -CommandType Application -ErrorAction SilentlyContinue)) {
-        throw "Could not find $($package.Command). Reopen PowerShell and run the launcher again."
+    $upgrade = $false
+    foreach ($command in $package.Commands) {
+        if (-not (Get-Command $command -CommandType Application -ErrorAction SilentlyContinue)) {
+            throw "Could not find $command. Reopen PowerShell and run the launcher again."
+        }
+        if ($package.Minimum -and -not (Test-ToolVersion $command $package.Minimum)) { $upgrade = $true }
     }
-}
-$ageVersion = & age-keygen.exe --version
-if ($LASTEXITCODE -ne 0 -or $ageVersion -notmatch '^v?(\d+\.\d+\.\d+)') { throw 'Could not check the installed age version.' }
-if ([version]$Matches[1] -lt [version]'1.4.0') {
-    Install-Package 'FiloSottile.age' -Upgrade
-    $ageVersion = & age-keygen.exe --version
-    if ($ageVersion -notmatch '^v?(\d+\.\d+\.\d+)' -or [version]$Matches[1] -lt [version]'1.4.0') {
-        throw 'age 1.4.0 or newer is required. Upgrade age and run the launcher again.'
+    if ($upgrade) {
+        Install-Package $package.Id -Upgrade
+        foreach ($command in $package.Commands) {
+            if (-not (Test-ToolVersion $command $package.Minimum)) {
+                throw "$command $($package.Minimum) or newer is required. Check your PATH and reopen PowerShell."
+            }
+        }
     }
 }
 
@@ -67,13 +85,10 @@ if ($LASTEXITCODE -ne 0) {
     & gh.exe auth login --hostname github.com --web --git-protocol https
     if ($LASTEXITCODE -ne 0) { throw 'GitHub sign-in did not finish.' }
 }
-$helper = & gh.exe api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/tools/enroll-node.sh?ref=main"
+$revision = & gh.exe api "repos/$repo/commits/main" --jq .sha
+if ($LASTEXITCODE -ne 0 -or $revision -cnotmatch '^[0-9a-f]{40}$') { throw "Could not resolve main in $repo." }
+$helper = & gh.exe api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/tools/enroll-node.sh?ref=$revision"
 if ($LASTEXITCODE -ne 0 -or -not $helper) { throw "Sign in as the GitHub operator with access to $repo." }
-
-$identity = if ($env:ANDOTTA_AGE_IDENTITY) { $env:ANDOTTA_AGE_IDENTITY } else { Join-Path $env:USERPROFILE 'operator-identity.txt' }
-if (-not (Test-Path -LiteralPath $identity -PathType Leaf)) {
-    throw "Restore the existing operator identity to $identity, or set ANDOTTA_AGE_IDENTITY to its path, then run again."
-}
 
 $launcher = Join-Path ([IO.Path]::GetTempPath()) ("andotta-enroll-" + [Guid]::NewGuid() + '.sh')
 $downloads = Join-Path $env:USERPROFILE 'Downloads'
@@ -81,8 +96,10 @@ if (-not (Test-Path -LiteralPath $downloads -PathType Container)) { $downloads =
 Push-Location -LiteralPath $downloads
 try {
     [IO.File]::WriteAllText($launcher, ($helper -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
-    Write-Host 'Disable clipboard history and sync before copying the enrollment token.'
-    & $bash ($launcher -replace '\\', '/') $Fleet $Node $Mode
+    $helperArgs = @('--check')
+    if (-not $Check) { $helperArgs = @($Fleet.ToLowerInvariant(), $Node, $Mode.ToLowerInvariant()) }
+    Write-Host "Using Andotta enrollment helper from $revision"
+    & $bash --noprofile --norc ($launcher -replace '\\', '/') @helperArgs
     if ($LASTEXITCODE -ne 0) { throw "Enrollment helper stopped (exit $LASTEXITCODE). Check any printed Actions run before retrying." }
 } finally {
     Pop-Location
