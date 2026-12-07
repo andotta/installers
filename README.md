@@ -41,7 +41,7 @@ Use the [enrollment command](#add-a-node) in Git Bash. The launcher refreshes `P
 
 #### Alternative PowerShell launcher
 
-Download and review [`enroll-windows.ps1`](enroll-windows.ps1), then run the check in PowerShell. `-InstallDependencies` lets the launcher install or upgrade the required tools through WinGet, and it can prompt you to sign in. Set up your [operator age identity](#github-sign-in-and-age-identity) in Git Bash first, or restore it from an approved secure backup. `-Check` does not issue a token.
+Download and review [`enroll-windows.ps1`](enroll-windows.ps1), then run the check in PowerShell. `-InstallDependencies` lets the launcher install or upgrade the required tools through WinGet, and it can prompt you to sign in. Set up your [enrollment identity](#github-sign-in-and-age-identity) in Git Bash first, or restore it from an approved secure backup. `-Check` does not issue a token.
 
 ```powershell
 .\enroll-windows.ps1 -Check -InstallDependencies
@@ -61,13 +61,17 @@ If automatic setup is unavailable, use your distro's packages (for example, `sud
 
 ### GitHub sign-in and age identity
 
-Use the [same enrollment command](#add-a-node) on a new workstation:
+Use the [normal enrollment command](#add-a-node) with your own GitHub operator account. Keep using the age identity you already use for enrollment on that workstation, or restore it from an approved secure backup. The default location is `%USERPROFILE%\operator-identity.txt` on Windows and `~/operator-identity.txt` on macOS and Linux. If you keep it elsewhere, set `ANDOTTA_AGE_IDENTITY` to the file path before running the command.
 
-1. **Restore your existing key** from approved secure storage if you have a backup. The default location is `%USERPROFILE%\operator-identity.txt` on Windows and `~/operator-identity.txt` on macOS and Linux. For a different location, set `ANDOTTA_AGE_IDENTITY` before running the command, for example `export ANDOTTA_AGE_IDENTITY='C:/path/to/operator-identity.txt'` in Git Bash or `export ANDOTTA_AGE_IDENTITY='/path/to/operator-identity.txt'` in Bash.
-2. **If you cannot restore a key**, type `create` when prompted. The helper opens the recipient file in GitHub and copies **only the public age recipient**. Paste it over the file's contents, choose **Commit changes → Create a new branch → Propose changes**, and open the PR. If your local key already exists but hasn't been approved, type `open` at the prompt to do the same thing.
-3. **After an administrator reviews and merges the PR**, press Enter in Git Bash. The helper checks that your key is active on `main` and continues in the same run. There's one active recipient and no secret to update. If you close the terminal while waiting, rerun the normal command.
+If this workstation has no enrollment identity to reuse, type `create` when prompted. Your GitHub account can have any number of approved workstations, each with its own key.
 
-The private key decrypts enrollment tokens locally. Keep it on your workstation and back it up in approved secure storage. Never upload the identity file, include it in a PR, or copy it to a node.
+If the helper directs you to GitHub's new-file page, use these steps. If it directs you to an existing recipient file instead, follow the [private operator guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md#2-check-your-workstation) for the approval flow on `main`.
+
+1. The helper copies a JSON record containing only the device `label` and its public age `recipient`. If GitHub doesn't prefill the filename, use the exact path printed in the terminal.
+2. Paste the record into the new file and open a pull request from a new branch. You can edit the label; leave the filename and recipient as shown.
+3. After an administrator reviews and merges the pull request, press Enter in the same terminal to check `main` and continue. If you closed the terminal while waiting, rerun the normal command.
+
+The private identity file decrypts enrollment tokens locally. Keep it on your workstation and back it up in approved secure storage. Never upload it, include it in a pull request, or copy it to a node.
 
 ### Workstation check
 
@@ -75,7 +79,7 @@ The private key decrypts enrollment tokens locally. Keep it on your workstation 
 curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --check
 ```
 
-`--check` is read-only for enrollment: it does not create an identity, propose a recipient, or issue a token. The launcher may still prepare tools or prompt for GitHub sign-in. A passing check confirms repository access, tests local encryption/decryption, and verifies that the local identity matches the active public recipient on `main`.
+`--check` is read-only for enrollment: it does not create an identity, open an approval request, or issue a token. The launcher may still prepare tools or prompt for GitHub sign-in. A passing check confirms repository access, tests local encryption and decryption, and verifies that your local identity is approved on `main`.
 
 Sign in with the GitHub account authorized to access private `andotta/infra` and run its enrollment workflows. If you have `gh` installed and are signed into the wrong account, use `gh auth status --hostname github.com` to check and `gh auth switch --hostname github.com` to select the operator account. If access still fails, check your repository access and any required organization SSO authorization.
 
