@@ -2,7 +2,7 @@
 
 ## Add a node
 
-Make sure your [workstation is ready](#workstation-setup), then use the [operator guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md) to prepare the node and merge its inventory entry. Run this on your **workstation** in Bash on Linux or macOS, or in **Git Bash** on Windows:
+Make sure your [workstation is ready](#workstation-setup), then use the [operator guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md) to prepare the node and merge its inventory entry. For routine enrollment, run this on your **workstation** in Bash on Linux or macOS, or in **Git Bash** on Windows:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash
@@ -22,13 +22,13 @@ Both ISO modes erase the selected disk during installation.
 
 ## Workstation setup
 
-You need Bash and `curl` to run the one-liner. [Restore your existing operator age identity and run the workstation check](#github-sign-in-and-age-identity) before enrolling a node. The helper prompts for GitHub sign-in if needed, and you can run the check before a node is ready.
+You need Bash and `curl` to run the one-liner. On a new computer, [restore your operator age identity if available, or request a replacement](#github-sign-in-and-age-identity). Then run the workstation check before enrolling a node. The helper prompts for GitHub sign-in if needed, and you can run the check before a node is ready.
 
-The helper reuses supported versions of `gh`, `age`, `age-keygen`, and `jq` from your `PATH`. If any are missing or unsupported, it downloads pinned versions from the official releases, verifies their SHA-256 checksums, and uses them from a temporary directory that it removes on exit. This automatic setup uses no `sudo` or package manager and makes no system `PATH` changes.
+You do not need to install `gh`, `age`, `age-keygen`, or `jq` manually for routine use. The launcher reuses supported tools from your `PATH`. By default, if any are missing or unsupported, it downloads pinned versions from the official releases, verifies their SHA-256 checksums, and uses them from a temporary directory that it removes on exit. This default setup uses no `sudo` or package manager and makes no system `PATH` changes.
 
 Automatic setup supports Linux and macOS on x64 and arm64, and Git Bash on Windows on x64 and arm64. On Windows arm64, the downloaded `jq` may use the x64 build through emulation.
 
-If you install the tools manually, make sure your shell finds `gh` 2.87.0 or newer, `age` and `age-keygen` 1.4.0 or newer, and `jq` on `PATH`.
+If you already manage the tools yourself, the launcher accepts `gh` 2.87.0 or newer, `age` and `age-keygen` 1.4.0 or newer, and a working `jq` on `PATH`.
 
 - [Windows (Git Bash)](#windows-git-bash)
 - [macOS](#macos)
@@ -38,17 +38,17 @@ If you install the tools manually, make sure your shell finds `gh` 2.87.0 or new
 
 Open **Git Bash** from [Git for Windows](https://gitforwindows.org/), which provides `curl`. If you need to install Git for Windows, run `winget install --id Git.Git --exact` in PowerShell.
 
-If automatic setup is unavailable, install the tools you need in PowerShell:
+Use the [routine enrollment command](#add-a-node) in Git Bash. No separate installs of the enrollment tools are required.
 
-```powershell
-winget install --id GitHub.cli --exact
-winget install --id FiloSottile.age --exact
-winget install --id jqlang.jq --exact
+If you prefer persistent tools, put `--winget` first after `bash -s --`. The launcher uses Microsoft App Installer (WinGet) to install or upgrade only the tools missing or unsupported in your shell, and refreshes `PATH` for the run. Follow any WinGet prompts. If prompts do not work in MinTTY, open Git Bash in Windows Terminal. If WinGet is unavailable or your `PATH` still picks up an older copy of a tool, omit `--winget` to use the default temporary tools.
+
+To run the workstation check with optional WinGet setup:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --winget --check
 ```
 
-Use `winget upgrade` in place of `winget install` for outdated packages, then close and reopen Git Bash so it picks up the updated `PATH`.
-
-#### Optional Windows setup
+#### Alternative PowerShell launcher
 
 Download and review [`enroll-windows.ps1`](enroll-windows.ps1), then run the check in PowerShell. `-InstallDependencies` lets the launcher install or upgrade the required tools through WinGet, and it can prompt you to sign in. Restore your [existing age identity](#github-sign-in-and-age-identity) first. `-Check` does not issue a token.
 
@@ -70,12 +70,26 @@ If automatic setup is unavailable, use your distro's packages (for example, `sud
 
 ### GitHub sign-in and age identity
 
-1. Restore the **existing operator age identity file** from approved secure storage. It is the private key matching the public recipient configured for Andotta enrollment; the helper needs it to decrypt the enrollment token locally. Keep it private and on your workstation. Don't generate a new identity, upload the file, or copy it to the node.
+1. **Restore the existing operator age identity first**, if available from approved secure storage. This private key lets the helper decrypt enrollment tokens locally when it matches the configured public recipient. Keep it on your workstation. Never upload the identity file, include it in a PR, or copy it to a node.
 
    - Windows: `%USERPROFILE%\operator-identity.txt`
    - macOS and Linux: `~/operator-identity.txt`
 
    For a different location, set `ANDOTTA_AGE_IDENTITY` in the shell that will run enrollment. For example, `export ANDOTTA_AGE_IDENTITY="/path/to/operator-identity.txt"` in Bash or `export ANDOTTA_AGE_IDENTITY='C:/path/to/operator-identity.txt'` in Git Bash.
+
+   If you cannot restore the existing identity on a new computer, explicitly run setup in Bash (Git Bash on Windows):
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --setup-identity
+   ```
+
+   In Git Bash, to use persistent WinGet tools instead of the default temporary tools:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --winget --setup-identity
+   ```
+
+   `--setup-identity` creates a key locally only if the identity file is missing; it reuses an existing file without overwriting it. The helper prints a prefilled GitHub link to open a PR containing only the **public age recipient**. After approval, an authorized admin applies the replacement to the existing production secret. Enrollment has one active recipient, so wait for the admin to confirm the replacement before enrolling with the new key. Routine enrollment and `--check` do not create an identity.
 
 2. Check your workstation without issuing a token:
 
@@ -83,7 +97,7 @@ If automatic setup is unavailable, use your distro's packages (for example, `sud
    curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --check
    ```
 
-   If prompted, sign in with the GitHub account authorized to access private `andotta/infra` and run its enrollment workflows. If you have `gh` installed and are signed into the wrong account, use `gh auth status --hostname github.com` to check and `gh auth switch --hostname github.com` to select the operator account. If access still fails, check your repository access and any required organization SSO authorization.
+   If prompted during setup or the check, sign in with the GitHub account authorized to access private `andotta/infra` and run its enrollment workflows. If you have `gh` installed and are signed into the wrong account, use `gh auth status --hostname github.com` to check and `gh auth switch --hostname github.com` to select the operator account. If access still fails, check your repository access and any required organization SSO authorization.
 
    A passing check confirms read access to the private repository and tests that the local age identity works with a sample message. It cannot verify that the identity matches the recipient configured for enrollment.
 
