@@ -17,6 +17,62 @@ version_at_least() {
     (( 10#${BASH_REMATCH[2]} > major || (10#${BASH_REMATCH[2]} == major && 10#${BASH_REMATCH[3]} >= minor) ))
 }
 
+jq_works() { command -v jq >/dev/null && jq -ben '"test" | gsub("t"; "") == "es"' >/dev/null 2>&1; }
+
+verify_tools() {
+    version_at_least gh 2 87 || diagnostic 'GitHub CLI 2.87.0 or newer was not found after setup. Check PATH.'
+    if ! version_at_least age 1 4 || ! version_at_least age-keygen 1 4; then
+        diagnostic 'age and age-keygen 1.4.0 or newer were not found after setup. Check PATH.'
+    fi
+    jq_works || diagnostic 'Could not run jq after setup. Check PATH.'
+}
+
+prepare_with_winget() {
+    command -v winget.exe >/dev/null || diagnostic 'WinGet is unavailable. Update Microsoft App Installer or rerun without --winget for temporary tools.'
+    if ! command -v powershell.exe >/dev/null || ! command -v cygpath >/dev/null; then
+        diagnostic 'Windows PowerShell and cygpath are required to refresh PATH after WinGet setup.'
+    fi
+
+    local package windows_path refreshed_path
+    { exec 3</dev/tty; } 2>/dev/null || diagnostic '--winget requires an interactive terminal for installer prompts.'
+    for package in "$@"; do
+        printf 'Installing or upgrading %s with WinGet…\n' "$package" >&2
+        # Give WinGet the terminal so license and installer prompts do not read the piped script.
+        # Check the full HRESULT in PowerShell before Bash truncates it to one byte.
+        # No applicable upgrade and already installed are OK only if the tools pass verification below.
+        # shellcheck disable=SC2016 # PowerShell expands its own environment variables.
+        ANDOTTA_WINGET_PACKAGE="$package" MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -NonInteractive -Command '
+            & winget.exe install --id $env:ANDOTTA_WINGET_PACKAGE --exact --source winget
+            $result = $LASTEXITCODE
+            if ($result -in @(0, 0x8A15002B, 0x8A150061)) { exit 0 }
+            if ($null -ne $result) {
+                [Console]::Error.WriteLine(("WinGet exit code: 0x{0:X8}" -f $result))
+            }
+            exit 1
+        ' <&3 || diagnostic "WinGet could not set up $package. Resolve the error above, or rerun without --winget."
+    done
+    exec 3<&-
+
+    # WinGet modifies the Windows registry, not the environment of this Bash process.
+    # shellcheck disable=SC2016 # PowerShell expands its own environment variables.
+    windows_path=$(MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -NonInteractive -Command '
+        $ErrorActionPreference = "Stop"
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $path = @([Environment]::GetEnvironmentVariable("Path", "Machine"),
+                  [Environment]::GetEnvironmentVariable("Path", "User"),
+                  "$env:LOCALAPPDATA\Microsoft\WinGet\Links",
+                  "$env:ProgramFiles\WinGet\Links") -join ";"
+        $path.Split([char[]]";", [System.StringSplitOptions]::RemoveEmptyEntries) -join ";"
+    ') || diagnostic 'Could not refresh the Windows PATH. Reopen Git Bash and try again.'
+    refreshed_path=$(cygpath -u -p -- "${windows_path%$'\r'}") ||
+        diagnostic 'Could not convert the Windows PATH. Reopen Git Bash and try again.'
+    [[ -n $refreshed_path ]] || diagnostic 'The refreshed Windows PATH is empty. Reopen Git Bash and try again.'
+    # Keep Git Bash ahead of Windows system commands such as find.exe and bash.exe.
+    export PATH="$PATH:$refreshed_path"
+    hash -r
+    verify_tools
+}
+
 download() {
     local url=$1 expected=$2 actual
     printf 'Preparing %s for this run…\n' "${url##*/}" >&2
@@ -42,6 +98,7 @@ extract_binary() {
 }
 
 prepare_tools() {
+    local use_winget=$1
     local os arch gh_version=2.106.0 age_version=v1.4.0 jq_version=jq-1.8.1
     local gh_os age_os jq_os archive gh_digest age_digest jq_digest asset member
     local suffix='' jq_arch
@@ -54,12 +111,24 @@ prepare_tools() {
             archive=zip; suffix=.exe ;;
         *) diagnostic 'Use Bash on Linux or macOS, or Git Bash on Windows.' ;;
     esac
+    if [[ $use_winget == true && $gh_os != windows ]]; then
+        diagnostic '--winget requires Git Bash on Windows. Run without --winget on Linux or macOS.'
+    fi
 
     local need_gh=false need_age=false need_jq=false
     version_at_least gh 2 87 || need_gh=true
     if ! version_at_least age 1 4 || ! version_at_least age-keygen 1 4; then need_age=true; fi
-    if ! command -v jq >/dev/null || ! jq -ben '"test" | gsub("t"; "") == "es"' >/dev/null 2>&1; then need_jq=true; fi
+    jq_works || need_jq=true
     if [[ $need_gh == false && $need_age == false && $need_jq == false ]]; then return; fi
+
+    if [[ $use_winget == true ]]; then
+        local packages=()
+        if [[ $need_gh == true ]]; then packages+=(GitHub.cli); fi
+        if [[ $need_age == true ]]; then packages+=(FiloSottile.age); fi
+        if [[ $need_jq == true ]]; then packages+=(jqlang.jq); fi
+        prepare_with_winget "${packages[@]}"
+        return
+    fi
 
     case "$(uname -m)" in
         x86_64|amd64) arch=amd64 ;;
@@ -120,21 +189,18 @@ prepare_tools() {
         chmod 0700 "$work/bin/jq$suffix"
     fi
     export PATH="$work/bin:$PATH"
-    version_at_least gh 2 87 || diagnostic 'Could not run GitHub CLI after setup.'
-    if ! version_at_least age 1 4 || ! version_at_least age-keygen 1 4; then
-        diagnostic 'Could not run age and age-keygen after setup.'
-    fi
-    jq -ben '"test" | gsub("t"; "") == "es"' >/dev/null || diagnostic 'Could not run jq after setup.'
+    verify_tools
 }
 
 main() {
-    local repo=andotta/infra revision helper
+    local repo=andotta/infra revision helper use_winget=false
+    if [[ ${1:-} == --winget ]]; then use_winget=true; shift; fi
     work=$(mktemp -d "${TMPDIR:-/tmp}/andotta-enroll-launcher.XXXXXX")
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     trap 'exit 129' HUP
-    prepare_tools
+    prepare_tools "$use_winget"
     if ! gh auth status --hostname github.com >/dev/null 2>&1; then
         printf 'Sign in with the GitHub account authorized for Andotta enrollment.\n' >&2
         { exec 3</dev/tty; } 2>/dev/null || diagnostic 'GitHub sign-in needs an interactive terminal.'
