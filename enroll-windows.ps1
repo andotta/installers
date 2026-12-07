@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('elements', 'alloys', 'orbits')][string]$Fleet,
+    [ValidatePattern('^[a-z][a-z0-9-]{0,62}$')][string]$Fleet,
     [ValidatePattern('^[a-z][a-z0-9-]{0,62}$')][string]$Node,
     [ValidateSet('script', 'generic', 'iso')][string]$Mode = 'script',
     [switch]$Check,
