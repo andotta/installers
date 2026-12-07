@@ -2,13 +2,13 @@
 
 ## Add a node
 
-Make sure your [workstation is ready](#workstation-setup), then use the [operator guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md) to prepare the node and merge its inventory entry. For routine enrollment, run this on your **workstation** in Bash on Linux or macOS, or in **Git Bash** on Windows:
+Use the [operator guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md) to prepare the node and merge its inventory entry. On your **workstation**, run this in Bash on Linux or macOS, or in **Git Bash** on Windows:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash
 ```
 
-Choose a fleet, node, and mode by number or name. Bash 4+ can complete a unique name when you press Tab. Enter at the **mode** prompt selects `script`. Type `q`, press Ctrl+C, or enter an invalid choice to stop before starting enrollment. The helper loads node names from the private inventory on each run and requires a final `yes` before it requests a token.
+The command handles [first-run identity setup](#github-sign-in-and-age-identity), then lets you choose a fleet, node, and mode by number or name. Bash 4+ can complete a unique name when you press Tab. Enter at the **mode** prompt selects `script`. Type `q`, press Ctrl+C, or enter an invalid choice to stop before starting enrollment. The helper loads node names from the private inventory on each run and requires a final `yes` before it requests a token.
 
 Pick the mode based on the **node** you are setting up:
 
@@ -22,13 +22,12 @@ Both ISO modes erase the selected disk during installation.
 
 ## Workstation setup
 
-You need Bash and `curl` to run the one-liner. On a new computer, [restore your operator age identity if available, or request a replacement](#github-sign-in-and-age-identity). Then run the workstation check before enrolling a node. The helper prompts for GitHub sign-in if needed, and you can run the check before a node is ready.
+You need Bash and `curl` to run the one-liner. It prompts for GitHub sign-in if needed. You can also run the [workstation check](#workstation-check) before a node is ready.
 
-You do not need to install `gh`, `age`, `age-keygen`, or `jq` manually for routine use. The launcher reuses supported tools from your `PATH`. By default, if any are missing or unsupported, it downloads pinned versions from the official releases, verifies their SHA-256 checksums, and uses them from a temporary directory that it removes on exit. This default setup uses no `sudo` or package manager and makes no system `PATH` changes.
+The launcher reuses supported tools: `gh` 2.87.0 or newer, `age` and `age-keygen` 1.4.0 or newer, and a working `jq`. If a tool is missing or unsupported:
 
-Automatic setup supports Linux and macOS on x64 and arm64, and Git Bash on Windows on x64 and arm64. On Windows arm64, the downloaded `jq` may use the x64 build through emulation.
-
-If you already manage the tools yourself, the launcher accepts `gh` 2.87.0 or newer, `age` and `age-keygen` 1.4.0 or newer, and a working `jq` on `PATH`.
+- **Windows (Git Bash):** WinGet installs or upgrades the tool permanently. There is no temporary download fallback.
+- **Linux and macOS (x64 and arm64):** The launcher downloads a pinned release, verifies its SHA-256 checksum, and uses it from a temporary directory that it removes on exit. It does not use `sudo` or a package manager or change your system `PATH`.
 
 - [Windows (Git Bash)](#windows-git-bash)
 - [macOS](#macos)
@@ -38,25 +37,11 @@ If you already manage the tools yourself, the launcher accepts `gh` 2.87.0 or ne
 
 Open **Git Bash** from [Git for Windows](https://gitforwindows.org/), which provides `curl`. If you need to install Git for Windows, run `winget install --id Git.Git --exact` in PowerShell.
 
-Use the [routine enrollment command](#add-a-node) in Git Bash. No separate installs of the enrollment tools are required.
-
-**New PC without an operator age identity?** [Restore it from secure backup if you have it](#github-sign-in-and-age-identity). If you don't have a backup, run this in Git Bash to create a local identity and get a link to propose its public recipient in a PR:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --setup-identity
-```
-
-If you prefer persistent tools, put `--winget` first after `bash -s --`. The launcher uses Microsoft App Installer (WinGet) to install or upgrade only the tools missing or unsupported in your shell, and refreshes `PATH` for the run. Follow any WinGet prompts. If prompts do not work in MinTTY, open Git Bash in Windows Terminal. If WinGet is unavailable or your `PATH` still picks up an older copy of a tool, omit `--winget` to use the default temporary tools.
-
-To run the workstation check with optional WinGet setup:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --winget --check
-```
+Use the [enrollment command](#add-a-node) in Git Bash. The launcher refreshes `PATH` for the run as needed to find tools already installed or installed during setup. Follow any WinGet prompts. If prompts do not work in MinTTY, open Git Bash in Windows Terminal. If WinGet is unavailable, install or update [Microsoft App Installer](https://learn.microsoft.com/en-us/windows/package-manager/winget/), then reopen Git Bash and try again. Older commands with `--winget` as the first argument still work; the flag is no longer needed.
 
 #### Alternative PowerShell launcher
 
-Download and review [`enroll-windows.ps1`](enroll-windows.ps1), then run the check in PowerShell. `-InstallDependencies` lets the launcher install or upgrade the required tools through WinGet, and it can prompt you to sign in. Restore your [existing age identity](#github-sign-in-and-age-identity) first. `-Check` does not issue a token.
+Download and review [`enroll-windows.ps1`](enroll-windows.ps1), then run the check in PowerShell. `-InstallDependencies` lets the launcher install or upgrade the required tools through WinGet, and it can prompt you to sign in. Set up your [operator age identity](#github-sign-in-and-age-identity) in Git Bash first, or restore it from an approved secure backup. `-Check` does not issue a token.
 
 ```powershell
 .\enroll-windows.ps1 -Check -InstallDependencies
@@ -76,36 +61,23 @@ If automatic setup is unavailable, use your distro's packages (for example, `sud
 
 ### GitHub sign-in and age identity
 
-1. **Restore the existing operator age identity first**, if available from approved secure storage. This private key lets the helper decrypt enrollment tokens locally when it matches the configured public recipient. Keep it on your workstation. Never upload the identity file, include it in a PR, or copy it to a node.
+Use the [same enrollment command](#add-a-node) on a new workstation:
 
-   - Windows: `%USERPROFILE%\operator-identity.txt`
-   - macOS and Linux: `~/operator-identity.txt`
+1. **Restore your existing key** from approved secure storage if you have a backup. The default location is `%USERPROFILE%\operator-identity.txt` on Windows and `~/operator-identity.txt` on macOS and Linux. For a different location, set `ANDOTTA_AGE_IDENTITY` before running the command, for example `export ANDOTTA_AGE_IDENTITY='C:/path/to/operator-identity.txt'` in Git Bash or `export ANDOTTA_AGE_IDENTITY='/path/to/operator-identity.txt'` in Bash.
+2. **If you cannot restore a key**, type `create` when prompted. The helper opens the recipient file in GitHub and copies **only the public age recipient**. Paste it over the file's contents, choose **Commit changes → Create a new branch → Propose changes**, and open the PR. If your local key already exists but hasn't been approved, type `open` at the prompt to do the same thing.
+3. **After an administrator reviews and merges the PR**, press Enter in Git Bash. The helper checks that your key is active on `main` and continues in the same run. There's one active recipient and no secret to update. If you close the terminal while waiting, rerun the normal command.
 
-   For a different location, set `ANDOTTA_AGE_IDENTITY` in the shell that will run enrollment. For example, `export ANDOTTA_AGE_IDENTITY="/path/to/operator-identity.txt"` in Bash or `export ANDOTTA_AGE_IDENTITY='C:/path/to/operator-identity.txt'` in Git Bash.
+The private key decrypts enrollment tokens locally. Keep it on your workstation and back it up in approved secure storage. Never upload the identity file, include it in a PR, or copy it to a node.
 
-   If you cannot restore the existing identity on a new computer, explicitly run setup in Bash (Git Bash on Windows):
+### Workstation check
 
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --setup-identity
-   ```
+```bash
+curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --check
+```
 
-   In Git Bash, to use persistent WinGet tools instead of the default temporary tools:
+`--check` is read-only for enrollment: it does not create an identity, propose a recipient, or issue a token. The launcher may still prepare tools or prompt for GitHub sign-in. A passing check confirms repository access, tests local encryption/decryption, and verifies that the local identity matches the active public recipient on `main`.
 
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --winget --setup-identity
-   ```
-
-   `--setup-identity` creates a key locally only if the identity file is missing; it reuses an existing file without overwriting it. The helper prints a prefilled GitHub link to open a PR containing only the **public age recipient**. After approval, an authorized admin applies the replacement to the existing production secret. Enrollment has one active recipient, so wait for the admin to confirm the replacement before enrolling with the new key. Routine enrollment and `--check` do not create an identity.
-
-2. Check your workstation without issuing a token:
-
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --check
-   ```
-
-   If prompted during setup or the check, sign in with the GitHub account authorized to access private `andotta/infra` and run its enrollment workflows. If you have `gh` installed and are signed into the wrong account, use `gh auth status --hostname github.com` to check and `gh auth switch --hostname github.com` to select the operator account. If access still fails, check your repository access and any required organization SSO authorization.
-
-   A passing check confirms read access to the private repository and tests that the local age identity works with a sample message. It cannot verify that the identity matches the recipient configured for enrollment.
+Sign in with the GitHub account authorized to access private `andotta/infra` and run its enrollment workflows. If you have `gh` installed and are signed into the wrong account, use `gh auth status --hostname github.com` to check and `gh auth switch --hostname github.com` to select the operator account. If access still fails, check your repository access and any required organization SSO authorization.
 
 Before [enrolling a node](#add-a-node), turn off clipboard history and sync on the workstation (including Universal Clipboard on macOS). For cleanup, see the [operator guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md#clean-up-or-remove-a-node).
 
