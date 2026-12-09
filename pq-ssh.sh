@@ -20,11 +20,24 @@ EOF
   done
 
   echo "[Windows] Prepending ${shim_dir_win} to System PATH (may prompt for UAC)..."
-  powershell.exe -NoProfile -Command "
-    \$shim = '${shim_dir_win}';
-    \$cmd = \"\$p = [Environment]::GetEnvironmentVariable('Path', 'Machine'); if (\$p -notlike '*\$shim*') { [Environment]::SetEnvironmentVariable('Path', '\$shim;' + \$p, 'Machine') }\";
-    Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile', '-Command', \$cmd
-  "
+  powershell.exe -NoProfile -Command '
+    $shim = "C:\ProgramData\pq-ssh"
+    $script = @"
+`$shim = "$shim"
+`$p = [Environment]::GetEnvironmentVariable("Path", "Machine")
+`$parts = @(`$p -split ";" | Where-Object { `$_ -and `$_ -ne `$shim })
+`$newPath = (@(`$shim) + `$parts) -join ";"
+[Environment]::SetEnvironmentVariable("Path", `$newPath, "Machine")
+"@
+    $bytes = [Text.Encoding]::Unicode.GetBytes($script)
+    $b64 = [Convert]::ToBase64String($bytes)
+    Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList "-NoProfile", "-EncodedCommand", $b64
+  '
+
+  if ! powershell.exe -NoProfile -Command '[Environment]::GetEnvironmentVariable("Path", "Machine")' | tr -d '\r' | grep -Fq "$shim_dir_win"; then
+    echo "[Windows] Failed to update System PATH (was UAC declined?)." >&2
+    exit 1
+  fi
 
   echo "[Windows] Done. Open a new terminal and verify with: ssh -V"
 }
