@@ -20,11 +20,27 @@ Pick the mode based on the **node** you are setting up:
 
 Both ISO modes erase the selected disk during installation.
 
+## Offboard a node
+
+Run the same launcher from Bash on Linux or macOS, or from Git Bash on Windows:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --offboard
+```
+
+Choose a fleet and node from the private inventory on `main`, or put the hostname after `--offboard` to skip the menus. Offboarding needs GitHub access but no local infrastructure checkout, Bun, Python, age identity, or clipboard tool. If the launcher says the helper or report workflow is not available yet, wait for the offboarding changes to reach `andotta/infra` `main`; the enrollment command still works.
+
+1. Type `report` to open the workflow in GitHub (or copy the printed link). Choose **Run workflow** on `main` and enter the printed hostname in `host`. If you cannot run the workflow, ask an authorized operator to run it and share the result.
+2. Read the successful run’s summary, check that it covers the printed `main` revision, and resolve any blockers before proposing removal.
+3. Type `propose <hostname>` with the actual hostname to open the inventory file. Use the file menu to delete the file **on a new branch**, open a PR against `main`, and link the report. Leave the PR for review.
+
+The launcher makes no repository changes and runs no workflow itself. The proposal removes an inventory entry only; it does not revoke access, remove a mesh peer, or delete a VM.
+
 ## Workstation setup
 
 You need Bash and `curl` to run the one-liner. It prompts for GitHub sign-in if needed. You can also run the [workstation check](#workstation-check) before a node is ready.
 
-The launcher reuses supported tools: `gh` 2.87.0 or newer, `age` and `age-keygen` 1.4.0 or newer, and a working `jq`. If a tool is missing or unsupported:
+The launcher reuses supported tools: `gh` 2.87.0 or newer and a working `jq`; enrollment also uses `age` and `age-keygen` 1.4.0 or newer. If a tool is missing or unsupported:
 
 - **Windows (Git Bash):** WinGet installs or upgrades the tool permanently. There is no temporary download fallback.
 - **Linux and macOS (x64 and arm64):** The launcher downloads a pinned release, verifies its SHA-256 checksum, and uses it from a temporary directory that it removes on exit. It does not use `sudo` or a package manager or change your system `PATH`.
@@ -37,17 +53,7 @@ The launcher reuses supported tools: `gh` 2.87.0 or newer, `age` and `age-keygen
 
 Open **Git Bash** from [Git for Windows](https://gitforwindows.org/), which provides `curl`. If you need to install Git for Windows, run `winget install --id Git.Git --exact` in PowerShell.
 
-Use the [enrollment command](#add-a-node) in Git Bash. The launcher refreshes `PATH` for the run as needed to find tools already installed or installed during setup. Follow any WinGet prompts. If prompts do not work in MinTTY, open Git Bash in Windows Terminal. If WinGet is unavailable, install or update [Microsoft App Installer](https://learn.microsoft.com/en-us/windows/package-manager/winget/), then reopen Git Bash and try again. Older commands with `--winget` as the first argument still work; the flag is no longer needed.
-
-#### Alternative PowerShell launcher
-
-Download and review [`enroll-windows.ps1`](enroll-windows.ps1), then run the check in PowerShell. `-InstallDependencies` lets the launcher install or upgrade the required tools through WinGet, and it can prompt you to sign in. Set up your [enrollment identity](#github-sign-in-and-age-identity) in Git Bash first, or restore it from an approved secure backup. `-Check` does not issue a token.
-
-```powershell
-.\enroll-windows.ps1 -Check -InstallDependencies
-```
-
-To enroll with the launcher, run `.\enroll-windows.ps1 -Fleet orbits -Node new-orbit -Mode script`, replacing the example fleet, hostname, and mode with your own.
+Use the [enrollment command](#add-a-node) or [offboarding command](#offboard-a-node) in Git Bash. The launcher refreshes `PATH` for the run as needed to find tools already installed or installed during setup. Follow any WinGet prompts. If prompts do not work in MinTTY, open Git Bash in Windows Terminal. If WinGet is unavailable, install or update [Microsoft App Installer](https://learn.microsoft.com/en-us/windows/package-manager/winget/), then reopen Git Bash and try again. Older commands with `--winget` as the first argument still work; the flag is no longer needed.
 
 ### macOS
 
@@ -71,7 +77,7 @@ If the helper directs you to GitHub's new-file page, use these steps. If it dire
 2. Paste the record into the new file and open a pull request from a new branch. You can edit the label; leave the filename and recipient as shown.
 3. After an administrator reviews and merges the pull request, press Enter in the same terminal to check `main` and continue. If you closed the terminal while waiting, rerun the normal command.
 
-The private identity file decrypts enrollment tokens locally. Keep it on your workstation and back it up in approved secure storage. Never upload it, include it in a pull request, or copy it to a node.
+The private identity file decrypts enrollment tokens locally. Keep it on your workstation and back it up in approved secure storage. Never upload the identity file, include it in a pull request, or copy it to a node.
 
 ### Workstation check
 
@@ -83,7 +89,7 @@ curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh |
 
 Sign in with the GitHub account authorized to access private `andotta/infra` and run its enrollment workflows. If you have `gh` installed and are signed into the wrong account, use `gh auth status --hostname github.com` to check and `gh auth switch --hostname github.com` to select the operator account. If access still fails, check your repository access and any required organization SSO authorization.
 
-Before [enrolling a node](#add-a-node), turn off clipboard history and sync on the workstation (including Universal Clipboard on macOS). For cleanup, see the [operator guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md#clean-up-or-remove-a-node).
+Before [enrolling a node](#add-a-node), turn off clipboard history and sync on the workstation (including Universal Clipboard on macOS). For removal, see [Offboard a node](#offboard-a-node).
 
 ## Installation media
 

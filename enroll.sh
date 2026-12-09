@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Public workstation entry point. Enrollment logic is kept in andotta/infra.
+# Public workstation entry point. Node operations are kept in andotta/infra.
 set +x
 set -euo pipefail
 umask 077
+export GH_HOST=github.com
 
 guide=https://github.com/andotta/installers
 setup_anchor=workstation-setup
@@ -23,8 +24,9 @@ jq_works() {
 }
 
 verify_tools() {
+    local offboard=$1
     version_at_least gh 2 87 || diagnostic 'GitHub CLI 2.87.0 or newer was not found after setup. Check PATH.'
-    if ! version_at_least age 1 4 || ! version_at_least age-keygen 1 4; then
+    if [[ $offboard == false ]] && { ! version_at_least age 1 4 || ! version_at_least age-keygen 1 4; }; then
         diagnostic 'age and age-keygen 1.4.0 or newer were not found after setup. Check PATH.'
     fi
     jq_works || diagnostic 'Could not run jq after setup. Check PATH.'
@@ -76,7 +78,7 @@ refresh_windows_path() {
         diagnostic 'Windows PowerShell and cygpath are required to refresh PATH in Git Bash.'
     fi
 
-    local base_path=$1 windows_path refreshed_path
+    local base_path=$1 offboard=$2 windows_path refreshed_path
     # WinGet can update the registry without updating the environment of this Bash process.
     # shellcheck disable=SC2016 # PowerShell expands its own environment variables.
     windows_path=$(MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -NonInteractive -Command '
@@ -96,27 +98,33 @@ refresh_windows_path() {
     hash -r
 
     prefer_windows_tool gh version_at_least 2 87
-    prefer_windows_tool age version_at_least 1 4
-    prefer_windows_tool age-keygen version_at_least 1 4
+    if [[ $offboard == false ]]; then
+        prefer_windows_tool age version_at_least 1 4
+        prefer_windows_tool age-keygen version_at_least 1 4
+    fi
     prefer_windows_tool jq jq_works
 }
 
 prepare_windows_tools() {
-    if version_at_least gh 2 87 && version_at_least age 1 4 && version_at_least age-keygen 1 4 && jq_works; then
+    local offboard=$1
+    if version_at_least gh 2 87 && jq_works &&
+        { [[ $offboard == true ]] || { version_at_least age 1 4 && version_at_least age-keygen 1 4; }; }; then
         return
     fi
 
     local base_path=$PATH packages=()
-    refresh_windows_path "$base_path"
+    refresh_windows_path "$base_path" "$offboard"
     if ! version_at_least gh 2 87; then packages+=(GitHub.cli); fi
-    if ! version_at_least age 1 4 || ! version_at_least age-keygen 1 4; then packages+=(FiloSottile.age); fi
+    if [[ $offboard == false ]] && { ! version_at_least age 1 4 || ! version_at_least age-keygen 1 4; }; then
+        packages+=(FiloSottile.age)
+    fi
     if ! jq_works; then packages+=(jqlang.jq); fi
 
     if (( ${#packages[@]} )); then
         prepare_with_winget "${packages[@]}"
-        refresh_windows_path "$base_path"
+        refresh_windows_path "$base_path" "$offboard"
     fi
-    verify_tools
+    verify_tools "$offboard"
 }
 
 download() {
@@ -144,7 +152,7 @@ extract_binary() {
 }
 
 prepare_tools() {
-    local use_winget=$1
+    local use_winget=$1 offboard=$2
     local os arch gh_version=2.106.0 age_version=v1.4.0 jq_version=jq-1.8.1
     local gh_os age_os jq_os archive gh_digest age_digest jq_digest asset member
     local hash_tool=(sha256sum)
@@ -152,7 +160,11 @@ prepare_tools() {
     case "$os" in
         Linux) setup_anchor=linux; gh_os=linux; age_os=linux; jq_os=linux; archive=tar.gz ;;
         Darwin) setup_anchor=macos; gh_os=macOS; age_os=darwin; jq_os=macos; archive=zip; hash_tool=(shasum -a 256) ;;
-        MINGW*|MSYS*) setup_anchor=windows-git-bash; prepare_windows_tools; return ;;
+        MINGW*|MSYS*)
+            setup_anchor=windows-git-bash
+            export MSYS2_ARG_CONV_EXCL='*'
+            prepare_windows_tools "$offboard"
+            return ;;
         *) diagnostic 'Use Bash on Linux or macOS, or Git Bash on Windows.' ;;
     esac
     if [[ $use_winget == true ]]; then
@@ -161,7 +173,7 @@ prepare_tools() {
 
     local need_gh=false need_age=false need_jq=false
     version_at_least gh 2 87 || need_gh=true
-    if ! version_at_least age 1 4 || ! version_at_least age-keygen 1 4; then need_age=true; fi
+    if [[ $offboard == false ]] && { ! version_at_least age 1 4 || ! version_at_least age-keygen 1 4; }; then need_age=true; fi
     jq_works || need_jq=true
     if [[ $need_gh == false && $need_age == false && $need_jq == false ]]; then return; fi
 
@@ -209,20 +221,21 @@ prepare_tools() {
         chmod 0700 "$work/bin/jq"
     fi
     export PATH="$work/bin:$PATH"
-    verify_tools
+    verify_tools "$offboard"
 }
 
 main() {
-    local repo=andotta/infra revision helper use_winget=false
+    local repo=andotta/infra revision helper use_winget=false offboard=false
     if [[ ${1:-} == --winget ]]; then use_winget=true; shift; fi
+    if [[ ${1:-} == --offboard ]]; then offboard=true; fi
     work=$(mktemp -d "${TMPDIR:-/tmp}/andotta-enroll-launcher.XXXXXX")
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     trap 'exit 129' HUP
-    prepare_tools "$use_winget"
+    prepare_tools "$use_winget" "$offboard"
     if ! gh auth status --hostname github.com >/dev/null 2>&1; then
-        printf 'Sign in with the GitHub account authorized for Andotta enrollment.\n' >&2
+        printf 'Sign in with your authorized Andotta GitHub operator account.\n' >&2
         { exec 3</dev/tty; } 2>/dev/null || diagnostic 'GitHub sign-in needs an interactive terminal.'
         gh auth login --hostname github.com --web --git-protocol https --skip-ssh-key <&3 ||
             diagnostic 'GitHub sign-in failed or was cancelled.'
@@ -238,7 +251,12 @@ main() {
         diagnostic "Could not download the enrollment helper from $repo."
     fi
     bash -n "$helper"
-    printf 'Using Andotta enrollment helper from %s\n' "$revision"
+    # The public launcher may be updated before the private helper. Leave enrollment
+    # unchanged, and give offboarding a clear rollout error instead of invoking old logic.
+    if [[ $offboard == true ]] && ! grep -Fxq '# ANDOTTA_LAUNCHER_SUPPORTS_OFFBOARD' "$helper"; then
+        diagnostic 'Offboarding is not available on andotta/infra main yet. Try again after the offboarding changes are merged.'
+    fi
+    printf 'Using Andotta node helper from %s\n' "$revision"
     bash "$helper" "$@" </dev/null
 }
 
