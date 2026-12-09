@@ -104,3 +104,26 @@ Download the ISO and the checksum manifest from the same release. In Linux Bash 
 **Installation erases the selected disk.** Attach only one empty disk, boot from the ISO once, then detach it and boot from disk. Generic media tries DHCP at first boot and prompts for static IPv4 if it cannot get a lease and default route. At the token prompt, follow the enrollment guide in `generic` mode.
 
 If the host already has Debian or Proxmox installed, keep its OS. Use the checksum-pinned `andotta-enroll.sh` command from the issuance run instead of booting an ISO.
+
+## Post-quantum SSH
+
+Install or configure OpenSSH 10.6+ globally so you can generate and use `ssh-mldsa44-ed25519` hybrid post-quantum keys. Run this once in Bash on Linux or macOS, or in **Git Bash** on Windows:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/pq-ssh.sh | bash
+```
+
+What the installer does on each platform:
+
+- **Windows (Git Bash):** Upgrades Git for Windows via WinGet (which bundles OpenSSH 10.6+), creates `.cmd` shims for `ssh`, `ssh-keygen`, `scp`, `sftp`, `ssh-add`, and `ssh-agent` in `C:\ProgramData\pq-ssh`, and prepends that folder to the System `PATH` (prompts for UAC) so Command Prompt, PowerShell, and IDEs use OpenSSH 10.6+ without exposing other Unix tools.
+- **macOS:** Installs or upgrades `openssh` via Homebrew and ensures Homebrew's `bin` directory precedes `/usr/bin` in your shell profile.
+- **Linux:** Enables `trixie-backports` on Debian 13 to install OpenSSH 10.6p2+, or upgrades OpenSSH via `dnf` on Fedora and `pacman` on Arch.
+
+Open a new terminal, verify that `ssh -V` reports OpenSSH 10.6+, and generate a key:
+
+```bash
+ssh -V
+ssh-keygen -t mldsa44-ed25519 -C "your-label"
+```
+
+Both the client and server must run OpenSSH 10.6+ to authenticate with `ssh-mldsa44-ed25519`.
