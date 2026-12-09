@@ -81,7 +81,10 @@ Components: main
 Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 EOF
         sudo apt-get update
-        sudo apt-get install -y -t trixie-backports openssh-client openssh-server openssh-common
+        sudo DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFOLD=1 apt-get install -y \
+          -o Dpkg::Options::="--force-confdef" \
+          -o Dpkg::Options::="--force-confold" \
+          -t trixie-backports openssh-client openssh-server openssh-common
       else
         echo "[Debian] Unsupported codename '${VERSION_CODENAME:-unknown}'. Upgrade to Debian 13+ or install OpenSSH 10.6+ manually." >&2
         exit 1
