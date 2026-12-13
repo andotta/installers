@@ -20,6 +20,16 @@ Pick the mode based on the **node** you are setting up:
 
 Both ISO modes erase the selected disk during installation.
 
+## Reinstall Hydrogen
+
+From Git Bash on Windows or Bash on Linux/macOS, run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --reinstall hydrogen
+```
+
+Keep the inventory entry. Follow the [replacement guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md#fresh-hydrogen-iso) to verify recovery, take the old host offline, review the planned record and detach the old peer from the private route. The launcher checks your workstation and guides you through any missing preparation. Type `reinstall hydrogen` only when ready. The workflow checks the peer and route before building the public, node-specific ISO and issuing a four-hour enrollment bundle. Mount the verified ISO at the provider console with **one intended empty disk**, detach it after installation, boot from disk and follow the helper at the token prompt. No separate offboard or enroll command is needed.
+
 ## Offboard a node
 
 Run the same launcher from Bash on Linux or macOS, or from Git Bash on Windows:

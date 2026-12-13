@@ -227,6 +227,9 @@ prepare_tools() {
 main() {
     local repo=andotta/infra revision helper use_winget=false offboard=false
     if [[ ${1:-} == --winget ]]; then use_winget=true; shift; fi
+    if [[ ${1:-} == --reinstall && ( $# != 2 || ${2:-} != hydrogen ) ]]; then
+        diagnostic 'Usage: enroll.sh --reinstall hydrogen'
+    fi
     if [[ ${1:-} == --offboard ]]; then offboard=true; fi
     work=$(mktemp -d "${TMPDIR:-/tmp}/andotta-enroll-launcher.XXXXXX")
     trap cleanup EXIT
@@ -251,6 +254,9 @@ main() {
         diagnostic "Could not download the enrollment helper from $repo."
     fi
     bash -n "$helper"
+    if [[ ${1:-} == --reinstall ]] && ! grep -Fxq '# ANDOTTA_LAUNCHER_SUPPORTS_REINSTALL' "$helper"; then
+        diagnostic 'Reinstall is not available on andotta/infra main yet. Do not use offboarding as a substitute.'
+    fi
     # The public launcher may be updated before the private helper. Leave enrollment
     # unchanged, and give offboarding a clear rollout error instead of invoking old logic.
     if [[ $offboard == true ]] && ! grep -Fxq '# ANDOTTA_LAUNCHER_SUPPORTS_OFFBOARD' "$helper"; then
