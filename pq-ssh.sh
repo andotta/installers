@@ -1,46 +1,61 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-install_windows() {
-  echo "[Windows] Updating Git for Windows (bundles OpenSSH 10.6+)..."
-  winget.exe upgrade --id Git.Git -e --accept-package-agreements --accept-source-agreements || true
-
-  local git_bin="C:\\Program Files\\Git\\usr\\bin"
-  local shim_dir_win="C:\\ProgramData\\pq-ssh"
-  local shim_dir_unix
-  shim_dir_unix="$(cygpath -u "$shim_dir_win")"
-
-  mkdir -p "$shim_dir_unix"
-
-  for tool in ssh ssh-keygen scp sftp ssh-add ssh-agent; do
-    cat <<EOF > "${shim_dir_unix}/${tool}.cmd"
-@echo off
-"${git_bin}\\${tool}.exe" %*
+windows_error() {
+  cat >&2 <<EOF
+[Windows] $1
+Close all Git Bash windows. In Command Prompt (CMD), run:
+  winget upgrade --id Git.Git --exact --source winget
+If the upgrade fails or no suitable update is available, install the latest
+Git for Windows from https://gitforwindows.org/ with "Use bundled OpenSSH".
+Reopen Git Bash and rerun this check. No PATH changes were made.
 EOF
-  done
+  exit 1
+}
 
-  echo "[Windows] Prepending ${shim_dir_win} to System PATH (may prompt for UAC)..."
-  powershell.exe -NoProfile -Command '
-    $shim = "C:\ProgramData\pq-ssh"
-    $script = @"
-`$shim = "$shim"
-`$p = [Environment]::GetEnvironmentVariable("Path", "Machine")
-`$parts = @(`$p -split ";" | Where-Object { `$_ -and `$_ -ne `$shim })
-`$newPath = (@(`$shim) + `$parts) -join ";"
-[Environment]::SetEnvironmentVariable("Path", `$newPath, "Machine")
-"@
-    $bytes = [Text.Encoding]::Unicode.GetBytes($script)
-    $b64 = [Convert]::ToBase64String($bytes)
-    Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList "-NoProfile", "-EncodedCommand", $b64
-  '
-
-  if ! powershell.exe -NoProfile -Command '[Environment]::GetEnvironmentVariable("Path", "Machine")' | tr -d '\r' | grep -Fq "$shim_dir_win"; then
-    echo "[Windows] Failed to update System PATH (was UAC declined?)." >&2
+# Git Bash mounts its own Git installation at /. Never fall back to PATH:
+# it may contain Windows OpenSSH or shims left by an earlier installer.
+check_windows() (
+  local ssh=/usr/bin/ssh.exe keygen=/usr/bin/ssh-keygen.exe version keys tmp root
+  root=$(cygpath -w /) || root=unknown
+  echo "[Windows] Active Bash root: $root"
+  # Other MSYS environments (e.g. Miniconda) also report MINGW64.
+  if [[ ! -x /git-bash.exe || ! -x /cmd/git.exe ]]; then
+    cat >&2 <<'EOF'
+[Windows] This shell does not appear to be Git Bash from Git for Windows.
+Updating Git for Windows won't replace another shell's /usr/bin/ssh.exe.
+Open Git Bash from the Start menu or run this in PowerShell (default install):
+  & 'C:\Program Files\Git\git-bash.exe'
+Rerun the check in that window. No PATH changes were made.
+EOF
     exit 1
   fi
+  [[ -x $ssh ]] || windows_error "Missing bundled $ssh."
+  [[ -x $keygen ]] || windows_error "Missing bundled $keygen."
 
-  echo "[Windows] Done. Open a new terminal and verify with: ssh -V"
-}
+  version=$("$ssh" -V 2>&1) || windows_error "$ssh -V failed: $version"
+  echo "[Windows] $ssh: $version"
+  if [[ ! $version =~ ^OpenSSH_([1-9][0-9]*)\.(0|[1-9][0-9]*)(p[0-9]+)?([,[:space:]]|$) ]] ||
+     (( BASH_REMATCH[1] < 10 || (BASH_REMATCH[1] == 10 && BASH_REMATCH[2] < 6) )); then
+    windows_error "Bundled OpenSSH 10.6 or newer is required."
+  fi
+  keys=$("$ssh" -Q key) || windows_error "$ssh -Q key failed."
+  if ! grep -Fxq 'ssh-mldsa44-ed25519' <<< "${keys//$'\r'/}"; then
+    windows_error "$ssh does not support ssh-mldsa44-ed25519."
+  fi
+
+  # Older experimental builds can accept -t but emit a different key type.
+  umask 077
+  tmp=$(mktemp -d) || windows_error "Cannot create a temporary key directory."
+  trap 'rm -rf -- "$tmp"' EXIT
+  if ! "$keygen" -q -t mldsa44-ed25519 -N '' -f "$tmp/probe" </dev/null ||
+     ! grep -q '^ssh-mldsa44-ed25519 ' "$tmp/probe.pub"; then
+    windows_error "$keygen could not generate an ssh-mldsa44-ed25519 key."
+  fi
+
+  echo "[Windows] Verified ssh-mldsa44-ed25519 with $ssh and $keygen only."
+  echo "Use these explicit paths in Git Bash. CMD and System PATH are unchanged."
+)
 
 install_macos() {
   echo "[macOS] Installing/upgrading OpenSSH via Homebrew..."
@@ -108,7 +123,7 @@ EOF
 }
 
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) install_windows ;;
+  MINGW*|MSYS*|CYGWIN*) check_windows ;;
   Darwin)               install_macos ;;
   Linux)                install_linux ;;
   *)

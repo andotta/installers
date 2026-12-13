@@ -1,0 +1,25 @@
+name: Windows PQ SSH
+
+on:
+  pull_request:
+    paths:
+      - pq-ssh.sh
+      - .github/workflows/pq-ssh-windows.yml
+
+permissions:
+  contents: read
+
+jobs:
+  git-bash:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the runner's Git for Windows bundle via stdin
+        shell: bash
+        run: |
+          git --version
+          /usr/bin/ssh.exe -Q key | grep -Fx ssh-mldsa44-ed25519
+          git show HEAD:pq-ssh.sh | bash
