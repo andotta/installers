@@ -227,8 +227,11 @@ prepare_tools() {
 main() {
     local repo=andotta/infra revision helper use_winget=false offboard=false
     if [[ ${1:-} == --winget ]]; then use_winget=true; shift; fi
-    if [[ ${1:-} == --reinstall && ( $# != 2 || ${2:-} != hydrogen ) ]]; then
-        diagnostic 'Usage: enroll.sh --reinstall hydrogen'
+    if [[ ${1:-} == --reinstall ]]; then
+        if (( $# > 3 )) || { (( $# >= 2 )) && [[ ! $2 =~ ^[a-z][a-z0-9-]{0,62}$ || $2 == fixture-* ]]; } ||
+            { (( $# == 3 )) && [[ $3 != script && $3 != iso ]]; }; then
+            diagnostic 'Usage: enroll.sh --reinstall [hostname [script|iso]]'
+        fi
     fi
     if [[ ${1:-} == --offboard ]]; then offboard=true; fi
     work=$(mktemp -d "${TMPDIR:-/tmp}/andotta-enroll-launcher.XXXXXX")
@@ -244,9 +247,10 @@ main() {
             diagnostic 'GitHub sign-in failed or was cancelled.'
         exec 3<&-
     fi
-    if ! revision=$(gh api "repos/$repo/commits/main" --jq .sha) || [[ ! $revision =~ ^[0-9a-f]{40}$ ]]; then
+    if ! revision=$(gh api "repos/$repo/commits/main" --jq .sha) || [[ ! ${revision%$'\r'} =~ ^[0-9a-f]{40}$ ]]; then
         diagnostic "Could not resolve main in $repo. Check your GitHub account and operator access."
     fi
+    revision=${revision%$'\r'}
 
     helper=$work/enroll-node.sh
     if ! gh api -H 'Accept: application/vnd.github.raw+json' \
@@ -254,7 +258,7 @@ main() {
         diagnostic "Could not download the enrollment helper from $repo."
     fi
     bash -n "$helper"
-    if [[ ${1:-} == --reinstall ]] && ! grep -Fxq '# ANDOTTA_LAUNCHER_SUPPORTS_REINSTALL' "$helper"; then
+    if [[ ${1:-} == --reinstall ]] && ! grep -Fxq '# ANDOTTA_LAUNCHER_SUPPORTS_FLEET_REINSTALL' "$helper"; then
         diagnostic 'Reinstall is not available on andotta/infra main yet. Do not use offboarding as a substitute.'
     fi
     # The public launcher may be updated before the private helper. Leave enrollment

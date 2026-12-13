@@ -20,15 +20,17 @@ Pick the mode based on the **node** you are setting up:
 
 Both ISO modes erase the selected disk during installation.
 
-## Reinstall Hydrogen
+## Reinstall a node
 
 From Git Bash on Windows or Bash on Linux/macOS, run:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --reinstall hydrogen
+curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --reinstall
 ```
 
-Keep the inventory entry. Follow the [replacement guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md#fresh-hydrogen-iso) to verify recovery, take the old host offline, review the planned record and detach the old peer from the private route. The launcher checks your workstation and guides you through any missing preparation. Type `reinstall hydrogen` only when ready. The workflow checks the peer and route before building the public, node-specific ISO and issuing a four-hour enrollment bundle. Mount the verified ISO at the provider console with **one intended empty disk**, detach it after installation, boot from disk and follow the helper at the token prompt. No separate offboard or enroll command is needed.
+Choose a fleet, node and compatible mode from the private inventory. You can also use `--reinstall <hostname> script` to keep an existing OS and its verified host pin, or `--reinstall <hostname> iso` to build a public installer for one empty disk. Private cloud and control-plane hosts require their separate recovery procedures. `--reinstall hydrogen` still selects the Elements ISO. The helper requires a reviewed `planned` record, checks the revision again after you type `reinstall <hostname>`, and guides you through the encrypted handoff. No separate offboard command is needed.
+
+Follow the [replacement guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md#reinstall-an-existing-node) to verify backups, console access and the old peer before confirming. The helper does not retire peers. ISO installation erases the selected disk. The token lifetime is four hours for ISO or 20 minutes for script mode.
 
 ## Offboard a node
 
