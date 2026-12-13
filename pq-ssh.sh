@@ -16,8 +16,20 @@ EOF
 # Git Bash mounts its own Git installation at /. Never fall back to PATH:
 # it may contain Windows OpenSSH or shims left by an earlier installer.
 check_windows() (
-  local ssh=/usr/bin/ssh.exe keygen=/usr/bin/ssh-keygen.exe version keys tmp
-  [[ -x /cmd/git.exe ]] || windows_error "Run this check in Git Bash from Git for Windows."
+  local ssh=/usr/bin/ssh.exe keygen=/usr/bin/ssh-keygen.exe version keys tmp root
+  root=$(cygpath -w /) || root=unknown
+  echo "[Windows] Active Bash root: $root"
+  # Other MSYS environments (e.g. Miniconda) also report MINGW64.
+  if [[ ! -x /git-bash.exe || ! -x /cmd/git.exe ]]; then
+    cat >&2 <<'EOF'
+[Windows] This shell does not appear to be Git Bash from Git for Windows.
+Updating Git for Windows won't replace another shell's /usr/bin/ssh.exe.
+Open Git Bash from the Start menu or run this in PowerShell (default install):
+  & 'C:\Program Files\Git\git-bash.exe'
+Rerun the check in that window. No PATH changes were made.
+EOF
+    exit 1
+  fi
   [[ -x $ssh ]] || windows_error "Missing bundled $ssh."
   [[ -x $keygen ]] || windows_error "Missing bundled $keygen."
 

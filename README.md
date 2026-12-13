@@ -117,7 +117,15 @@ Hybrid `ssh-mldsa44-ed25519` authentication needs support on both the client and
 2. Inspect `C:\ProgramData\pq-ssh` in Explorer. Delete only the old forwarding files `ssh.cmd`, `ssh-keygen.cmd`, `scp.cmd`, `sftp.cmd`, `ssh-add.cmd` and `ssh-agent.cmd` after confirming they point to Git's `usr\bin`. Remove the directory only if empty. Don't run the wrappers or delete SSH keys.
 3. Restart terminals and IDEs to refresh PATH. In a new CMD, check `where ssh` and `where ssh-keygen`; neither should list the old shim directory.
 
-**Close all Git Bash windows and stop running Git processes.** In **Command Prompt (CMD)**, run:
+**Check which Bash you opened.** A `MINGW64` prompt can also belong to Pinokio or Miniconda. Run `cygpath -w /` in Bash. If it points to another environment (for example `...\miniconda\Library\`), that shell has its own `/usr/bin/ssh.exe`. Open Git Bash from the Start menu or launch it directly from PowerShell:
+
+```powershell
+& 'C:\Program Files\Git\git-bash.exe'
+```
+
+Adjust the path for a custom installation. If `/usr/bin/ssh.exe -V` in that window already reports 10.6+, skip the upgrade and run the checks below. There's no need to change the other environment.
+
+**If an update is needed**, close all Git Bash windows and stop running Git processes. In **Command Prompt (CMD)**, run:
 
 ```cmd
 winget upgrade --id Git.Git --exact --source winget
@@ -125,10 +133,11 @@ winget upgrade --id Git.Git --exact --source winget
 
 If WinGet fails, is unavailable or offers no suitable update, use the [Git for Windows installer](https://gitforwindows.org/). Uncheck **Only show new options** if needed and select **Use bundled OpenSSH**. [Git for Windows 2.56.0(3)](https://github.com/git-for-windows/git/releases/tag/v2.56.0.windows.3) shipped OpenSSH 10.6p1, but the installed binaries depend on your version and setup. An update alone does not confirm support.
 
-Open a **new Git Bash** from the updated installation and run:
+In a **new Git Bash** from the intended installation, run:
 
 ```bash
-git --version
+cygpath -w /
+/cmd/git.exe --version
 type -a ssh ssh-keygen
 /usr/bin/ssh.exe -V
 /usr/bin/ssh.exe -Q key | grep -Fx ssh-mldsa44-ed25519
