@@ -4,22 +4,40 @@ on:
   pull_request:
     paths:
       - pq-ssh.sh
+      - pq-ssh.ps1
       - .github/workflows/pq-ssh-windows.yml
 
 permissions:
   contents: read
 
 jobs:
-  git-bash:
+  windows-shells:
     runs-on: windows-2025
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the runner's Git for Windows bundle via stdin
+      - name: Run the Bash launcher using the checked-out PowerShell installer
         shell: bash
         run: |
-          git --version
-          /usr/bin/ssh.exe -Q key | grep -Fx ssh-mldsa44-ed25519
-          git show HEAD:pq-ssh.sh | bash
+          set -o pipefail
+          git show HEAD:pq-ssh.sh | sed 's|Invoke-RestMethod https://raw.githubusercontent.com/andotta/installers/main/pq-ssh.ps1|Get-Content -Raw ./pq-ssh.ps1|' | bash
+      - name: Reinstall and verify the machine PATH in new CMD and PowerShell processes
+        shell: powershell
+        run: |
+          $before = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          Get-Content -Raw ./pq-ssh.ps1 | Invoke-Expression
+          $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          if ($env:Path -cne $before) { throw 'Reinstallation changed machine PATH' }
+          $bin = $env:Path.Split(';')[0]
+          if (!$bin.StartsWith("$env:ProgramFiles\Andotta PQ SSH\")) { throw "Unexpected install directory: $bin" }
+          foreach ($name in 'ssh', 'ssh-keygen') {
+            $cmdPath = @(cmd.exe /d /c "where $name")[0]
+            $psPath = powershell.exe -NoProfile -Command "(Get-Command $name).Source"
+            if ($cmdPath -ne "$bin\$name.exe" -or $psPath -ne $cmdPath) { throw "Wrong $name in CMD or PowerShell" }
+          }
+          cmd.exe /d /c 'ssh -V'
+          if ($LASTEXITCODE -ne 0) { throw 'CMD ssh failed' }
+          if ((ssh -Q key) -cnotcontains 'ssh-mldsa44-ed25519') { throw 'No PQ support' }
+          if (Get-ChildItem -LiteralPath $bin -Directory) { throw 'Probe left behind' }
