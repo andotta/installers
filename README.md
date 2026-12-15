@@ -119,67 +119,24 @@ If the host already has Debian or Proxmox installed, keep its OS. Use the checks
 
 ## Post-quantum SSH
 
-Hybrid `ssh-mldsa44-ed25519` authentication needs support on both the client and the server (OpenSSH 10.6+). The experimental key ending in `@openssh.com` is incompatible. Post-quantum key exchange alone is not enough.
+Hybrid `ssh-mldsa44-ed25519` authentication requires OpenSSH 10.6+ on both the client and server. Post-quantum key exchange alone is not enough.
 
-### Windows: recover and update Git for Windows
+**Bash:** Linux (Debian 13, Fedora, Arch), macOS with Homebrew, Git Bash, other MSYS environments (including Miniconda), or Cygwin:
 
-`OpenSSH_9.1p1` is too old. The previous installer could ignore a failed Git update and point CMD at the same old Git binaries. **If you ran it before, remove its shims first:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/pq-ssh.sh | bash
+```
 
-1. Open **Edit the system environment variables → Environment Variables → System variables → Path → Edit** as an administrator. Remove only the `C:\ProgramData\pq-ssh` entry, if present. Leave Windows OpenSSH and other entries intact. Don't add Git's `usr\bin` to System PATH.
-2. Inspect `C:\ProgramData\pq-ssh` in Explorer. Delete only the old forwarding files `ssh.cmd`, `ssh-keygen.cmd`, `scp.cmd`, `sftp.cmd`, `ssh-add.cmd` and `ssh-agent.cmd` after confirming they point to Git's `usr\bin`. Remove the directory only if empty. Don't run the wrappers or delete SSH keys.
-3. Restart terminals and IDEs to refresh PATH. In a new CMD, check `where ssh` and `where ssh-keygen`; neither should list the old shim directory.
-
-**Check which Bash you opened.** A `MINGW64` prompt can also belong to Pinokio or Miniconda. Run `cygpath -w /` in Bash. If it points to another environment (for example `...\miniconda\Library\`), that shell has its own `/usr/bin/ssh.exe`. Open Git Bash from the Start menu or launch it directly from PowerShell:
+**Windows PowerShell or CMD:**
 
 ```powershell
-& 'C:\Program Files\Git\git-bash.exe'
+powershell.exe -NoProfile -Command "irm https://raw.githubusercontent.com/andotta/installers/main/pq-ssh.ps1 | iex"
 ```
 
-Adjust the path for a custom installation. If `/usr/bin/ssh.exe -V` in that window already reports 10.6+, skip the upgrade and run the checks below. There's no need to change the other environment.
+On **Windows 10/11 (x64 or ARM64)**, approve the administrator prompt. The installer verifies the SHA-256 of a Git for Windows release, extracts the SSH client tools and their runtime under `C:\Program Files\Andotta PQ SSH`, and tests a disposable hybrid key before putting that directory first on the system `PATH`. This changes the default client for all users. Windows OpenSSH stays installed.
 
-**If an update is needed**, close all Git Bash windows and stop running Git processes. In **Command Prompt (CMD)**, run:
+**Fully exit Windows Terminal, CMD, PowerShell and any IDEs** and reopen them. Run `ssh -V` in a new CMD window: it should report `OpenSSH_10.6p2`. If it still shows `OpenSSH_for_Windows_9.5p2`, sign out and back in, then check `where ssh`. Git Bash and other MSYS shells can prepend their own tools; use the verified installation path if their `ssh -V` is older.
 
-```cmd
-winget upgrade --id Git.Git --exact --source winget
-```
+On **Linux** the installer updates OpenSSH via Debian 13 backports, Fedora's `dnf` or Arch's `pacman`. On **macOS** it installs or upgrades Homebrew OpenSSH. Use `ssh-keygen -t mldsa44-ed25519` to create a key when needed. Don't overwrite an existing key.
 
-If WinGet fails, is unavailable or offers no suitable update, use the [Git for Windows installer](https://gitforwindows.org/). Uncheck **Only show new options** if needed and select **Use bundled OpenSSH**. [Git for Windows 2.56.0(3)](https://github.com/git-for-windows/git/releases/tag/v2.56.0.windows.3) shipped OpenSSH 10.6p1, but the installed binaries depend on your version and setup. An update alone does not confirm support.
-
-In a **new Git Bash** from the intended installation, run:
-
-```bash
-cygpath -w /
-/cmd/git.exe --version
-type -a ssh ssh-keygen
-/usr/bin/ssh.exe -V
-/usr/bin/ssh.exe -Q key | grep -Fx ssh-mldsa44-ed25519
-curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/pq-ssh.sh | bash
-```
-
-On Windows the script only checks Git's bundled binaries. It requires OpenSSH 10.6+, the exact key algorithm and successful generation of a disposable key of that type. It removes the test key and makes no PATH changes. **Stop if the check fails.** If the bundle is missing or still old, check `cygpath -w /` to see which Git installation you opened.
-
-After the check passes, generate your key in Git Bash with `/usr/bin/ssh-keygen.exe -t mldsa44-ed25519 -C "your-label"` and connect with `/usr/bin/ssh.exe`. Plain `ssh` in CMD may still be Windows OpenSSH. To use the verified tools in **CMD**, use the full paths (adjust for `cygpath -w /usr/bin`):
-
-```cmd
-"C:\Program Files\Git\usr\bin\ssh.exe" -V
-"C:\Program Files\Git\usr\bin\ssh.exe" -Q key | findstr /x ssh-mldsa44-ed25519
-"C:\Program Files\Git\usr\bin\ssh-keygen.exe" -t mldsa44-ed25519 -C "your-label"
-```
-
-Generate the key only once. Don't overwrite an existing key.
-
-### macOS and Linux
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/pq-ssh.sh | bash
-```
-
-- **macOS:** Installs or upgrades `openssh` via Homebrew and ensures Homebrew's `bin` directory precedes `/usr/bin` in your shell profile.
-- **Linux:** Enables `trixie-backports` on Debian 13 to install OpenSSH 10.6p2+, or upgrades OpenSSH via `dnf` on Fedora and `pacman` on Arch.
-
-Open a new terminal, verify that `ssh -V` reports OpenSSH 10.6+, and generate a key:
-
-```bash
-ssh -V
-ssh-keygen -t mldsa44-ed25519 -C "your-label"
-```
+**Legacy Windows shims:** If an older installer added `C:\ProgramData\pq-ssh` to the system `PATH`, remove only that entry. Delete only `.cmd` files there that you confirm forward to Git's `usr\bin`, then restart terminals and IDEs.

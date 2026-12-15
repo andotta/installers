@@ -1,61 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-windows_error() {
-  cat >&2 <<EOF
-[Windows] $1
-Close all Git Bash windows. In Command Prompt (CMD), run:
-  winget upgrade --id Git.Git --exact --source winget
-If the upgrade fails or no suitable update is available, install the latest
-Git for Windows from https://gitforwindows.org/ with "Use bundled OpenSSH".
-Reopen Git Bash and rerun this check. No PATH changes were made.
-EOF
-  exit 1
+install_windows() {
+  powershell.exe -NoProfile -NonInteractive -Command \
+    'Invoke-RestMethod https://raw.githubusercontent.com/andotta/installers/main/pq-ssh.ps1 -ErrorAction Stop | Invoke-Expression'
 }
-
-# Git Bash mounts its own Git installation at /. Never fall back to PATH:
-# it may contain Windows OpenSSH or shims left by an earlier installer.
-check_windows() (
-  local ssh=/usr/bin/ssh.exe keygen=/usr/bin/ssh-keygen.exe version keys tmp root
-  root=$(cygpath -w /) || root=unknown
-  echo "[Windows] Active Bash root: $root"
-  # Other MSYS environments (e.g. Miniconda) also report MINGW64.
-  if [[ ! -x /git-bash.exe || ! -x /cmd/git.exe ]]; then
-    cat >&2 <<'EOF'
-[Windows] This shell does not appear to be Git Bash from Git for Windows.
-Updating Git for Windows won't replace another shell's /usr/bin/ssh.exe.
-Open Git Bash from the Start menu or run this in PowerShell (default install):
-  & 'C:\Program Files\Git\git-bash.exe'
-Rerun the check in that window. No PATH changes were made.
-EOF
-    exit 1
-  fi
-  [[ -x $ssh ]] || windows_error "Missing bundled $ssh."
-  [[ -x $keygen ]] || windows_error "Missing bundled $keygen."
-
-  version=$("$ssh" -V 2>&1) || windows_error "$ssh -V failed: $version"
-  echo "[Windows] $ssh: $version"
-  if [[ ! $version =~ ^OpenSSH_([1-9][0-9]*)\.(0|[1-9][0-9]*)(p[0-9]+)?([,[:space:]]|$) ]] ||
-     (( BASH_REMATCH[1] < 10 || (BASH_REMATCH[1] == 10 && BASH_REMATCH[2] < 6) )); then
-    windows_error "Bundled OpenSSH 10.6 or newer is required."
-  fi
-  keys=$("$ssh" -Q key) || windows_error "$ssh -Q key failed."
-  if ! grep -Fxq 'ssh-mldsa44-ed25519' <<< "${keys//$'\r'/}"; then
-    windows_error "$ssh does not support ssh-mldsa44-ed25519."
-  fi
-
-  # Older experimental builds can accept -t but emit a different key type.
-  umask 077
-  tmp=$(mktemp -d) || windows_error "Cannot create a temporary key directory."
-  trap 'rm -rf -- "$tmp"' EXIT
-  if ! "$keygen" -q -t mldsa44-ed25519 -N '' -f "$tmp/probe" </dev/null ||
-     ! grep -q '^ssh-mldsa44-ed25519 ' "$tmp/probe.pub"; then
-    windows_error "$keygen could not generate an ssh-mldsa44-ed25519 key."
-  fi
-
-  echo "[Windows] Verified ssh-mldsa44-ed25519 with $ssh and $keygen only."
-  echo "Use these explicit paths in Git Bash. CMD and System PATH are unchanged."
-)
 
 install_macos() {
   echo "[macOS] Installing/upgrading OpenSSH via Homebrew..."
@@ -64,7 +13,11 @@ install_macos() {
     exit 1
   fi
 
-  brew install openssh || brew upgrade openssh
+  if brew list --versions openssh >/dev/null 2>&1; then
+    brew upgrade openssh
+  else
+    brew install openssh
+  fi
 
   local brew_bin
   brew_bin="$(brew --prefix)/bin"
@@ -75,7 +28,7 @@ install_macos() {
     echo "export PATH=\"${brew_bin}:\$PATH\"" >> "$shell_rc"
   fi
 
-  echo "[macOS] Done. Open a new terminal and verify with: ssh -V"
+  verify_ssh "$(brew --prefix openssh)/bin"
 }
 
 install_linux() {
@@ -111,7 +64,7 @@ EOF
       ;;
     arch)
       echo "[Arch] Updating OpenSSH..."
-      sudo pacman -Sy --noconfirm openssh
+      sudo pacman -S --needed --noconfirm openssh
       ;;
     *)
       echo "[Linux] Distro '${ID:-unknown}' is not automated here. Install OpenSSH 10.6+ via your package manager." >&2
@@ -119,11 +72,32 @@ EOF
       ;;
   esac
 
-  echo "[Linux] Done. Verify with: ssh -V"
+  verify_ssh /usr/bin
 }
 
+verify_ssh() (
+  local bin=$1 version keys tmp
+  version=$("$bin/ssh" -V 2>&1)
+  keys=$("$bin/ssh" -Q key)
+  if [[ ! $version =~ ^OpenSSH_([0-9]+)\.([0-9]+)(p[0-9]+)?([,[:space:]]|$) ]] ||
+     (( BASH_REMATCH[1] < 10 || (BASH_REMATCH[1] == 10 && BASH_REMATCH[2] < 6) )) ||
+     ! grep -Fxq ssh-mldsa44-ed25519 <<< "$keys"; then
+    echo "OpenSSH 10.6+ with ssh-mldsa44-ed25519 required; found $version" >&2
+    exit 1
+  fi
+  umask 077
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  if ! "$bin/ssh-keygen" -q -t mldsa44-ed25519 -N '' -f "$tmp/probe" </dev/null ||
+     ! grep -q '^ssh-mldsa44-ed25519 ' "$tmp/probe.pub"; then
+    echo "Failed to generate an ssh-mldsa44-ed25519 test key." >&2
+    exit 1
+  fi
+  printf 'Verified ssh-mldsa44-ed25519. Use:\n%q -V\n%q -t mldsa44-ed25519\n' "$bin/ssh" "$bin/ssh-keygen"
+)
+
 case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) check_windows ;;
+  MINGW*|MSYS*|CYGWIN*) install_windows ;;
   Darwin)               install_macos ;;
   Linux)                install_linux ;;
   *)
