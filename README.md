@@ -15,8 +15,8 @@ Pick the mode based on the **node** you are setting up:
 | Mode | When to use it |
 | --- | --- |
 | `script` | Keep Debian or Proxmox VE already installed on the node. Run the command the helper gives you in the node's root console. |
-| `generic` | For a fresh install with the [standard ISO](#installation-media). Boot the installed node from disk and wait for its enrollment token prompt before running the helper. |
-| `iso` | For a fresh install that needs node-specific network settings built into the ISO. The helper builds and downloads an ISO that **publicly exposes the node's hostname and configured addresses**. |
+| `generic` | For a DHCP host already at the [standard ISO](#installation-media) installed-disk enrollment prompt. |
+| `iso` | For a fresh install with reviewed network settings. The helper verifies and reuses the shared installer for your OS. The encrypted token carries the hostname and network settings. |
 
 Both ISO modes erase the selected disk during installation.
 
@@ -28,9 +28,9 @@ From Git Bash on Windows or Bash on Linux/macOS, run:
 curl -fsSL https://raw.githubusercontent.com/andotta/installers/main/enroll.sh | bash -s -- --reinstall
 ```
 
-Choose a fleet, node and compatible mode from the private inventory. You can also use `--reinstall <hostname> script` to keep an existing OS and its verified host pin, or `--reinstall <hostname> iso` to build a public installer for one empty disk. Private cloud and control-plane hosts require their separate recovery procedures. `--reinstall hydrogen` still selects the Elements ISO. The helper requires a reviewed `planned` record, checks the revision again after you type `reinstall <hostname>`, and guides you through the encrypted handoff. No separate offboard command is needed.
+Choose a fleet, node and compatible mode from the private inventory. You can also use `--reinstall <hostname> script` to keep an existing OS and its verified host pin, or `--reinstall <hostname> iso` for a fresh installation on one empty disk. Private cloud and control-plane hosts require their separate recovery procedures. The helper requires a reviewed `planned` record, checks the revision again after you type `reinstall <hostname>`, and guides you through the encrypted handoff. No separate offboard command is needed.
 
-Follow the [replacement guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md#reinstall-an-existing-node) to verify backups, console access and the old peer before confirming. The helper does not retire peers. ISO installation erases the selected disk. The token lifetime is four hours for ISO or 20 minutes for script mode.
+Follow the [replacement guide](https://github.com/andotta/infra/blob/main/docs/enroll-node.md#reinstall-an-existing-node) to verify backups, console access and the old peer before confirming. Only explicitly supported offline replacements can retire a peer. ISO installation erases the selected disk. The token lifetime is four hours for `iso` or 20 minutes for `script` and `generic`.
 
 ## Offboard a node
 
@@ -113,7 +113,7 @@ Download the amd64 installer for your fleet from the [latest generic release](ht
 
 Download the ISO and the checksum manifest from the same release. In Linux Bash or Git Bash, run `sha256sum --check --ignore-missing SHA256SUMS` in their download directory. On macOS, use `shasum -a 256 -c --ignore-missing SHA256SUMS`. Confirm it reports `OK` for your ISO.
 
-**Installation erases the selected disk.** Attach only one empty disk, boot from the ISO once, then detach it and boot from disk. Generic media tries DHCP at first boot and prompts for static IPv4 if it cannot get a lease and default route. At the token prompt, follow the enrollment guide in `generic` mode.
+**Installation erases the selected disk.** Attach only one empty disk, boot from the ISO once, then detach it and boot from disk. Paste the token once at the hidden console prompt. The installer applies networking locally before enrollment. For static IPv4 or IPv6, use `iso` mode so the helper supplies the reviewed settings. Keep the token private. The helper verifies an existing download in the same directory before reusing it.
 
 If the host already has Debian or Proxmox installed, keep its OS. Use the checksum-pinned `andotta-enroll.sh` command from the issuance run instead of booting an ISO.
 
